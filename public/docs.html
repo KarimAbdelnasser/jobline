@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20viewBox%3D%270%200%2032%2032%27%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%3E%3Crect%20width%3D%2732%27%20height%3D%2732%27%20rx%3D%278%27%20fill%3D%27%2312161b%27%2F%3E%3Crect%20x%3D%279%27%20y%3D%279%27%20width%3D%2714%27%20height%3D%2714%27%20rx%3D%273.5%27%20fill%3D%27none%27%20stroke%3D%27%23e8890c%27%20stroke-width%3D%273.6%27%2F%3E%3C%2Fsvg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Jobline — API documentation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<header class="bar"><div class="brand"><span class="mark"></span>jobline</div><div class="bar-right"><a class="btn ghost sm" href="/">← Console</a></div></header>
+<main class="wrap docs" style="max-width:880px">
+  <h1>API documentation</h1>
+  <p class="lede">Jobline is a durable job queue on Postgres. You submit a job, a worker claims it, and the queue guarantees the job is attempted until it succeeds or exhausts its attempts. Delivery is at-least-once: a worker that dies mid-job leaves a lease that expires, and another worker picks the job up again.</p>
+
+  <div class="card">
+    <h2>Submit a job</h2>
+    <div class="code">curl -X POST https://jobline.vercel.app/api/jobs \
+  -H "content-type: application/json" \
+  -d '{
+    "type": "email.send",
+    "payload": { "to": "sam@northwind.demo", "fail_times": 2 },
+    "idempotency_key": "order-1042-welcome"
+  }'
+
+201 Created
+{
+  "job": { "id": "job_9f2c…", "status": "queued", "attempts": 0, "max_attempts": 5, … },
+  "deduplicated": false
+}</div>
+    <p style="margin-top:12px">Send the same request again with the same <span class="mono">idempotency_key</span> and you get <span class="mono">200</span> with <span class="mono">"deduplicated": true</span> and the original job. A partial unique index on <span class="mono">(queue, idempotency_key)</span> makes that race-free: the second insert loses at the database, not in application code.</p>
+  </div>
+
+  <div class="card">
+    <h2>Run a worker tick</h2>
+    <div class="code">curl -X POST https://jobline.vercel.app/api/worker/tick -d '{"limit": 5}'
+
+{ "processed": 3, "results": [
+  { "id": "job_9f2c…", "status": "retrying", "attempt": 1, "retry_in": 2 },
+  { "id": "job_7a11…", "status": "succeeded", "attempt": 1 } ] }</div>
+    <p style="margin-top:12px">A tick claims due jobs in one statement:</p>
+    <div class="code">with picked as (
+  select id from jobs
+  where (status in ('queued','retrying') and next_attempt_at &lt;= now())
+     or (status = 'running' and lease_expires_at &lt; now())
+  order by next_attempt_at asc
+  limit $1
+  for update skip locked
+)
+update jobs set status='running', attempts = attempts + 1,
+                lease_expires_at = now() + interval '20 seconds'
+from picked where jobs.id = picked.id returning jobs.*;</div>
+    <p style="margin-top:12px"><span class="mono">for update skip locked</span> is what makes concurrent workers safe: each row is claimed by exactly one worker, and a worker never waits on a row someone else holds. The second clause is the at-least-once path: a job whose lease expired is reclaimed.</p>
+  </div>
+
+  <div class="card">
+    <h2>Retries and the dead-letter queue</h2>
+    <p>A failed attempt schedules the next one with exponential backoff — 2s, 4s, 8s, 16s, 32s, capped at 60s — and stores the error. When the attempt count reaches <span class="mono">max_attempts</span> the job moves to <span class="mono">dead</span> with its full attempt history intact. Nothing is deleted: the payload, every attempt, and every state change stay queryable.</p>
+    <div class="code">curl -X POST https://jobline.vercel.app/api/jobs/job_9f2c…/replay
+
+201 { "job": { "id": "job_5b02…", "replay_of": "job_9f2c…", "status": "queued" } }</div>
+    <p style="margin-top:12px">Replay creates a new job with the original payload and a link back, so the dead one stays as the record of what happened.</p>
+  </div>
+
+  <div class="card">
+    <h2>Endpoints</h2>
+    <table><tbody>
+      <tr><td>POST /api/jobs</td><td>submit · body: type, payload, idempotency_key, max_attempts</td></tr>
+      <tr><td>GET /api/jobs?status=dead</td><td>list jobs, newest first</td></tr>
+      <tr><td>GET /api/jobs/:id</td><td>job + every attempt + every event</td></tr>
+      <tr><td>POST /api/jobs/:id/replay</td><td>clone a dead or finished job back into the queue</td></tr>
+      <tr><td>POST /api/jobs/:id/crash</td><td>expire a running job's lease (demonstrates at-least-once)</td></tr>
+      <tr><td>POST /api/worker/tick</td><td>claim and run up to N due jobs</td></tr>
+      <tr><td>GET /api/stats</td><td>counts by status, throughput per minute, average attempts</td></tr>
+    </tbody></table>
+  </div>
+
+  <div class="card">
+    <h2>Job types in this demo</h2>
+    <table><tbody>
+      <tr><td>email.send</td><td>succeeds after <span class="mono">fail_times</span> failures — watch the backoff</td></tr>
+      <tr><td>report.generate</td><td>always fails — watch it reach the dead-letter queue</td></tr>
+      <tr><td>webhook.deliver</td><td>succeeds immediately</td></tr>
+      <tr><td>noop</td><td>succeeds, records a result</td></tr>
+    </tbody></table>
+  </div>
+</main>
+<footer class="foot"><span>Jobline — a portfolio demo on Vercel + Neon Postgres.</span><span class="mono">at-least-once</span></footer>
+</body>
+</html>

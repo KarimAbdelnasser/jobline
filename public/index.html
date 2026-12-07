@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20viewBox%3D%270%200%2032%2032%27%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%3E%3Crect%20width%3D%2732%27%20height%3D%2732%27%20rx%3D%278%27%20fill%3D%27%2312161b%27%2F%3E%3Crect%20x%3D%279%27%20y%3D%279%27%20width%3D%2714%27%20height%3D%2714%27%20rx%3D%273.5%27%20fill%3D%27none%27%20stroke%3D%27%23e8890c%27%20stroke-width%3D%273.6%27%2F%3E%3C%2Fsvg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Jobline — a durable background job service</title>
+<meta name="description" content="Submit a job, watch it queue, retry with backoff, land in the dead-letter queue, and replay it." />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark"></span><span class="name">jobline</span></div>
+  <div class="worker" id="workerChip"><span class="led"></span><span id="workerState">worker idle</span></div>
+  <div class="spacer"></div>
+  <button class="btn" id="openSubmit">+ Submit job</button>
+  <button class="btn quiet" id="tickOnce">Run tick</button>
+  <button class="btn quiet" id="autoBtn">Start worker</button>
+  <a class="btn quiet" href="/docs.html">API docs ↗</a>
+</header>
+
+<div class="strip" id="strip"></div>
+
+<main class="board" id="board"></main>
+
+<div class="scrim" id="scrim"></div>
+
+<aside class="panel left" id="sheet">
+  <div class="panel-head"><h2>Submit a job</h2><button class="x" id="closeSheet" aria-label="close">✕</button></div>
+  <p class="hint">POST /api/jobs · the same idempotency key twice returns the first job instead of creating a duplicate.</p>
+  <div class="field"><label>type</label><select id="jType">
+    <option value="email.send">email.send</option>
+    <option value="report.generate">report.generate (always fails → dead letter)</option>
+    <option value="webhook.deliver">webhook.deliver</option>
+    <option value="noop">noop</option>
+  </select></div>
+  <div class="field"><label>fail first N attempts</label><input id="jFail" type="number" value="1" min="0" max="6" /></div>
+  <div class="field"><label>idempotency key (optional)</label><input id="jIdem" placeholder="order-1042-email" /></div>
+  <div class="panel-actions">
+    <button class="btn" id="submitBtn">Submit</button>
+    <button class="btn quiet" id="submitTwice">Submit twice</button>
+  </div>
+  <div id="submitOut"></div>
+</aside>
+
+<aside class="panel" id="drawer"><div id="detail"></div></aside>
+
+<div class="toast" id="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>
