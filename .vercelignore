@@ -1,0 +1,6 @@
+.env
+.env.local
+.env.*
+dev.js
+README.md
+node_modules

@@ -1,0 +1,12 @@
+{
+  "name": "jobline",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A durable background job service",
+  "scripts": {
+    "dev": "node dev.js"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}
