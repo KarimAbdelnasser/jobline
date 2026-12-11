@@ -1,6 +1,8 @@
 .env
 .env.local
 .env.*
-dev.js
+dev.ts
+test/
+jest.config.js
 README.md
 node_modules
